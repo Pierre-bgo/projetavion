@@ -4,13 +4,243 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Traqueur de vols — OpenSky</title>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/main.js"></script>
-  <title>Traqueur de Vol</title>
 </head>
 
 <body>
-  <h1>Traqueur de Vol</h1>
+
+  <!-- En-tête : titre + contrôles de rafraîchissement -->
+  <header class="entete">
+    <div class="entete-titre">
+      <h1>Traqueur de vols</h1>
+      <span id="statut-maj" class="badge-statut">Dernière MAJ : --:--:--</span>
+    </div>
+
+    <div class="controles-rafraichissement">
+      <label for="intervalle-maj">Rafraîchissement :</label>
+      <select id="intervalle-maj" name="intervalle">
+        <option value="10">10 s</option>
+        <option value="30" selected>30 s</option>
+        <option value="60">60 s</option>
+        <option value="120">2 min</option>
+      </select>
+      <button type="button" id="btn-rafraichir" class="btn btn-primaire">Rafraîchir</button>
+      <button type="button" id="btn-pause" class="btn btn-secondaire">Pause</button>
+    </div>
+  </header>
+
+  <!-- Zone d'alerte (erreurs API, rate limit 429, réponse vide) -->
+  <div id="zone-alerte" class="alerte cache" role="alert">
+    <span id="texte-alerte"></span>
+  </div>
+
+  <!-- Contenu principal en 3 colonnes -->
+  <main class="grille-principale">
+
+    <!-- COLONNE GAUCHE : Recherche, filtres et zone géographique -->
+    <aside class="panneau">
+      <h2>Recherche & Filtres</h2>
+
+      <form id="form-filtres" novalidate>
+        <div class="champ">
+          <label for="recherche-indicatif">Indicatif du vol</label>
+          <input type="text" id="recherche-indicatif" placeholder="Ex : AFR123">
+        </div>
+
+        <fieldset class="groupe-champs">
+          <legend>Altitude (m)</legend>
+          <div class="ligne-double">
+            <input type="number" id="filtre-alt-min" min="0" max="20000" placeholder="Min">
+            <input type="number" id="filtre-alt-max" min="0" max="20000" placeholder="Max">
+          </div>
+        </fieldset>
+
+        <fieldset class="groupe-champs">
+          <legend>Vitesse (km/h)</legend>
+          <div class="ligne-double">
+            <input type="number" id="filtre-vit-min" min="0" max="1500" placeholder="Min">
+            <input type="number" id="filtre-vit-max" min="0" max="1500" placeholder="Max">
+          </div>
+        </fieldset>
+
+        <div class="champ">
+          <label for="filtre-direction">Direction</label>
+          <select id="filtre-direction">
+            <option value="">Toutes les directions</option>
+            <option value="N">Nord (315° - 45°)</option>
+            <option value="E">Est (45° - 135°)</option>
+            <option value="S">Sud (135° - 225°)</option>
+            <option value="O">Ouest (225° - 315°)</option>
+          </select>
+        </div>
+
+        <p id="erreur-filtres" class="texte-erreur"></p>
+
+        <div class="actions-form">
+          <button type="submit" id="btn-filtrer" class="btn btn-primaire">Filtrer</button>
+          <button type="button" id="btn-reinitialiser-filtres" class="btn btn-secondaire">Réinitialiser</button>
+        </div>
+      </form>
+
+      <hr class="separateur">
+
+      <h2>Zone de surveillance</h2>
+      <form id="form-zone" novalidate>
+        <div class="grille-zone">
+          <div class="champ">
+            <label for="zone-lamin">Lat min (-90 à 90)</label>
+            <input type="number" id="zone-lamin" step="any" min="-90" max="90" value="46.5" required>
+          </div>
+          <div class="champ">
+            <label for="zone-lamax">Lat max (-90 à 90)</label>
+            <input type="number" id="zone-lamax" step="any" min="-90" max="90" value="48.5" required>
+          </div>
+          <div class="champ">
+            <label for="zone-lomin">Lon min (-180 à 180)</label>
+            <input type="number" id="zone-lomin" step="any" min="-180" max="180" value="-0.5" required>
+          </div>
+          <div class="champ">
+            <label for="zone-lomax">Lon max (-180 à 180)</label>
+            <input type="number" id="zone-lomax" step="any" min="-180" max="180" value="2.5" required>
+          </div>
+        </div>
+
+        <p id="erreur-zone" class="texte-erreur"></p>
+
+        <button type="submit" id="btn-appliquer-zone" class="btn btn-primaire pleine-largeur">
+          Charger cette zone
+        </button>
+      </form>
+    </aside>
+
+    <!-- COLONNE CENTRALE : Carte + Statistiques -->
+    <section class="colonne-centrale">
+      <div class="panneau panneau-carte">
+        <div id="carte" class="carte-conteneur">
+          <p class="placeholder-carte">La carte interactive s'affichera ici</p>
+        </div>
+      </div>
+
+      <!-- Statistiques de la zone -->
+      <div class="panneau">
+        <h2>Statistiques de la zone</h2>
+        <div id="stats-zone" class="grille-stats">
+          <div class="carte-stat">
+            <span class="stat-label">Avions visibles</span>
+            <strong id="stat-nombre" class="stat-valeur">--</strong>
+          </div>
+          <div class="carte-stat">
+            <span class="stat-label">Altitude min / max</span>
+            <strong id="stat-altitude" class="stat-valeur">-- / -- m</strong>
+          </div>
+          <div class="carte-stat">
+            <span class="stat-label">Vitesse min / max</span>
+            <strong id="stat-vitesse" class="stat-valeur">-- / -- km/h</strong>
+          </div>
+          <div class="carte-stat">
+            <span class="stat-label">Zone la plus dense</span>
+            <strong id="stat-densite" class="stat-valeur">--</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COLONNE DROITE : Fiche avion + Suivi & Favoris -->
+    <aside class="colonne-droite">
+
+      <!-- Fiche détaillée de l'avion sélectionné -->
+      <section class="panneau" id="fiche-avion">
+        <h2>Fiche détaillée</h2>
+        <p id="fiche-vide" class="texte-secondaire">Cliquez sur un avion sur la carte pour afficher ses détails.</p>
+
+        <div id="fiche-contenu" class="cache">
+          <dl class="liste-details">
+            <dt>Indicatif</dt>
+            <dd id="detail-indicatif">--</dd>
+            <dt>ICAO24</dt>
+            <dd id="detail-icao24">--</dd>
+            <dt>Pays d'origine</dt>
+            <dd id="detail-pays">--</dd>
+            <dt>Position (Lat / Lon)</dt>
+            <dd id="detail-position">--</dd>
+            <dt>Altitude</dt>
+            <dd id="detail-altitude">--</dd>
+            <dt>Vitesse</dt>
+            <dd id="detail-vitesse">--</dd>
+            <dt>Direction</dt>
+            <dd id="detail-direction">--</dd>
+            <dt>Taux montée/descente</dt>
+            <dd id="detail-taux-vertical">--</dd>
+            <dt>Dernière mise à jour</dt>
+            <dd id="detail-maj">--</dd>
+          </dl>
+
+          <div class="actions-avion">
+            <button type="button" id="btn-suivre" class="btn btn-primaire">Suivre</button>
+            <button type="button" id="btn-favori" class="btn btn-secondaire">Favori</button>
+            <button type="button" id="btn-comparer" class="btn btn-secondaire">Comparer</button>
+          </div>
+
+          <div class="historique-positions">
+            <h3>Dernières positions connues</h3>
+            <ul id="liste-positions" class="liste-simple">
+              <li class="texte-secondaire">Aucune position enregistrée.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Suivi et Favoris -->
+      <section class="panneau">
+        <h2>Avions suivis</h2>
+        <ul id="liste-suivis" class="liste-simple">
+          <li class="texte-secondaire">Aucun avion suivi pour le moment.</li>
+        </ul>
+
+        <hr class="separateur">
+
+        <h2>Favoris</h2>
+        <ul id="liste-favoris" class="liste-simple">
+          <li class="texte-secondaire">Aucun favori enregistré.</li>
+        </ul>
+      </section>
+
+    </aside>
+  </main>
+
+  <!-- SECTION INFÉRIEURE : Comparaison de plusieurs avions -->
+  <section class="panneau section-comparaison">
+    <div class="entete-section">
+      <h2>Comparaison d'avions</h2>
+      <button type="button" id="btn-vider-comparaison" class="btn btn-secondaire">Vider</button>
+    </div>
+
+    <div class="conteneur-tableau">
+      <table id="tableau-comparaison">
+        <thead>
+          <tr>
+            <th>Indicatif</th>
+            <th>ICAO24</th>
+            <th>Pays</th>
+            <th>Altitude (m)</th>
+            <th>Vitesse (km/h)</th>
+            <th>Direction (°)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="corps-comparaison">
+          <tr>
+            <td colspan="7" class="texte-secondaire texte-centre">
+              Sélectionnez des avions puis cliquez sur « Comparer » pour les afficher ici.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
 </body>
 
 </html>
